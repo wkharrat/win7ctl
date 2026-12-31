@@ -1,0 +1,24 @@
+# build output (compiled helper)
+build/
+*.class
+__pycache__/
+*.pyc
+# never commit local configuration, secrets or evidence
+config.ini
+*.ini
+!config.ini.example
+*.pass
+*.cred
+*.key
+*.pem
+.env
+# runtime / evidence artefacts
+*.png
+*.jpg
+*.zip
+*.log
+shots/
+evidence/
+out/
+dist/
+.venv*/

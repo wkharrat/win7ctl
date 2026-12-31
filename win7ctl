@@ -1,0 +1,744 @@
+#!/usr/bin/env python3
+"""win7ctl - drive the Windows 7 lab VM from Ubuntu.
+
+Channels, all local to the host (no network listener, no Windows password):
+  * VBoxManage controlvm    : screenshot, keyboard scancodes (fr-FR or en-US layout), VM state
+  * VBoxHid (Java, XPCOM)   : absolute mouse, keyboard LEDs
+  * transient shared folder : \\\\vboxsvr\\<share_name>  (verified before every use)
+  * w7agent.ps1             : jobs executed inside the interactive Windows session
+
+Configuration: ~/.config/win7ctl/config.ini (or $WIN7CTL_CONFIG); see config.ini.example.
+Instructions for agents: CLAUDE.md in the repository.
+"""
+import argparse, configparser, os, re, shutil, stat, subprocess, sys, time, uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+HERE = Path(os.path.realpath(__file__)).parent
+sys.path.insert(0, str(HERE))
+import kbd  # noqa: E402
+
+CFG_PATH = Path(os.environ.get('WIN7CTL_CONFIG', Path.home() / '.config/win7ctl/config.ini'))
+DEFAULTS = {
+    'vm': '',                       # required: name of the VirtualBox VM
+    'share_name': 'w7lab',
+    'share_host': str(Path.home() / '.local/share/win7ctl/share'),
+    'guest_workdir': 'C:\\w7lab',
+    'start_type': 'gui',
+    'keyboard': 'fr-FR',            # guest keyboard layout: fr-FR (AZERTY) or en-US (QWERTY)
+    'vbox_home': '/usr/lib/virtualbox',
+    'java': 'java',
+    'jxpcom_jar': '/usr/lib/virtualbox/sdk/bindings/xpcom/java/vboxjxpcom.jar',
+    'hid_classes': str(HERE / 'build'),
+}
+HEARTBEAT_STALE_S = 10
+RC_ERROR, RC_TIMEOUT, RC_EXPIRED = 2, 124, 125
+
+
+class Win7Error(Exception):
+    def __init__(self, msg, rc=None):
+        super().__init__(msg)
+        self.rc = rc
+
+
+def cfg():
+    c = configparser.ConfigParser()
+    c['win7ctl'] = DEFAULTS
+    if CFG_PATH.exists():
+        c.read(CFG_PATH)
+    return c['win7ctl']
+
+
+C = cfg()
+VM = C['vm']
+try:
+    KBD = kbd.Layout(C['keyboard'])
+except ValueError as _e:
+    sys.exit(f"win7ctl: {CFG_PATH}: keyboard: {_e}")
+SHARE = Path(C['share_host']).expanduser()
+SHARE_NAME = C['share_name']
+UNC = '\\\\vboxsvr\\' + SHARE_NAME
+AGENT_DIR = SHARE / 'agent'
+INQ, OUTQ, XFER = AGENT_DIR / 'in', AGENT_DIR / 'out', SHARE / 'xfer'
+ALIVE, REFUSED, RECOVERY = AGENT_DIR / 'agent.alive', AGENT_DIR / 'agent.refused', AGENT_DIR / 'agent.recovery'
+RC_INTERRUPTED = 126
+JOBID_RE = re.compile(r'^[0-9]{14}-[0-9a-f]{8}$')
+
+
+def log(msg):
+    if os.environ.get('WIN7CTL_VERBOSE'):
+        print(f"[win7ctl] {msg}", file=sys.stderr)
+
+
+def run(cmd, timeout=60, check=True):
+    log(' '.join(cmd))
+    try:
+        p = subprocess.run(cmd, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise Win7Error(f"timeout after {timeout}s: {' '.join(cmd[:2])}")
+    if check and p.returncode != 0:
+        err = p.stderr.decode('utf-8', 'replace').strip()
+        raise Win7Error(f"{' '.join(cmd[:2])} failed (rc={p.returncode}): {err}")
+    return p
+
+
+def vbm(*args, timeout=60, check=True):
+    return run(['VBoxManage', *args], timeout=timeout, check=check)
+
+
+def psq(s):
+    """PowerShell single-quoted literal (apostrophes doubled)."""
+    return "'" + str(s).replace("'", "''") + "'"
+
+
+# ---------------------------------------------------------------- VM state
+def vminfo():
+    if not VM:
+        raise Win7Error(f"no VM configured: set `vm = <VirtualBox VM name>` in {CFG_PATH}")
+    p = vbm('showvminfo', VM, '--machinereadable', check=False)
+    if p.returncode != 0:
+        raise Win7Error(f"VM '{VM}' not found: {p.stderr.decode(errors='replace').strip()}")
+    info = {}
+    for line in p.stdout.decode('utf-8', 'replace').splitlines():
+        if '=' in line:
+            k, v = line.split('=', 1)
+            info[k.strip('"')] = v.strip('"')
+    return info
+
+
+def guestprop(name):
+    out = vbm('guestproperty', 'get', VM, name, check=False).stdout.decode('utf-8', 'replace').strip()
+    return out[len('Value: '):] if out.startswith('Value: ') else None
+
+
+def require_running():
+    st = vminfo().get('VMState')
+    if st != 'running':
+        raise Win7Error(f"VM '{VM}' is {st}; run `win7ctl start` first")
+
+
+# ---------------------------------------------------------------- shared folder
+SF_RE = re.compile(r"^Name: '(?P<name>[^']*)', Host path: '(?P<path>[^']*)' \((?P<kind>[^)]*)\)(?P<flags>.*)$")
+
+
+def share_mappings():
+    out = vbm('showvminfo', VM).stdout.decode('utf-8', 'replace')
+    return [m.groupdict() for m in (SF_RE.match(l.strip()) for l in out.splitlines()) if m]
+
+
+def check_host_dir():
+    if SHARE.is_symlink():
+        raise Win7Error(f"{SHARE} is a symlink: refused")
+    if not SHARE.is_dir():
+        raise Win7Error(f"{SHARE} does not exist")
+    st = SHARE.stat()
+    if st.st_uid != os.getuid():
+        raise Win7Error(f"{SHARE} is not owned by uid {os.getuid()}")
+    if stat.S_IMODE(st.st_mode) & 0o077:
+        raise Win7Error(f"{SHARE} mode is {oct(stat.S_IMODE(st.st_mode))}, expected 0700")
+
+
+def verify_share():
+    """The effective VirtualBox mapping, not just its name, must be exactly ours."""
+    check_host_dir()
+    maps = [m for m in share_mappings() if m['name'].lower() == SHARE_NAME.lower()]
+    if not maps:
+        raise Win7Error(f"shared folder '{SHARE_NAME}' is not mapped: run `win7ctl share`")
+    if len(maps) > 1:
+        raise Win7Error(f"several mappings named '{SHARE_NAME}': {maps}")
+    m = maps[0]
+    if 'transient' not in m['kind']:
+        raise Win7Error(f"'{SHARE_NAME}' is a {m['kind']}, expected a transient mapping")
+    if os.path.realpath(m['path']) != os.path.realpath(SHARE):
+        raise Win7Error(f"'{SHARE_NAME}' points to {m['path']}, expected {SHARE}")
+    if 'writable' not in m['flags']:
+        raise Win7Error(f"'{SHARE_NAME}' is read-only")
+    return m
+
+
+def ensure_share():
+    if not SHARE.exists():
+        SHARE.mkdir(parents=True, mode=0o700)
+    check_host_dir()
+    if not any(m['name'].lower() == SHARE_NAME.lower() for m in share_mappings()):
+        vbm('sharedfolder', 'add', VM, '--name', SHARE_NAME, '--hostpath', str(SHARE), '--transient')
+    verify_share()
+    for d in (INQ, OUTQ, XFER):
+        d.mkdir(parents=True, exist_ok=True)
+    src, dst = HERE / 'guest' / 'w7agent.ps1', AGENT_DIR / 'w7agent.ps1'
+    if not dst.exists() or dst.read_bytes() != src.read_bytes():
+        shutil.copyfile(src, dst)
+
+
+def cmd_share(a):
+    require_running()
+    if a.remove:
+        verify_share()
+        if agent_state()[0] in ('running', 'stale'):
+            raise Win7Error("agent heartbeat present: `win7ctl agent stop` first")
+        vbm('sharedfolder', 'remove', VM, '--name', SHARE_NAME, '--transient')
+        print("transient share removed")
+        return
+    ensure_share()
+    m = verify_share()
+    print(f"{UNC} -> {m['path']} ({m['kind']},{m['flags'].strip(', ')}) verified")
+
+
+# ---------------------------------------------------------------- status / start
+def cmd_config(a):
+    eff = {k: C[k] for k in DEFAULTS} | {'config_file': str(CFG_PATH), 'unc': UNC}
+    if a.key:
+        if a.key not in eff:
+            raise Win7Error(f"unknown key {a.key!r}: {', '.join(eff)}")
+        print(eff[a.key]); return
+    for k, v in eff.items():
+        print(f"{k} = {v}")
+
+
+def cmd_status(a):
+    i = vminfo()
+    print(f"vm={VM} state={i.get('VMState')} os={i.get('ostype')}")
+    print(f"guest_additions={i.get('GuestAdditionsVersion', 'n/a')} runlevel={i.get('GuestAdditionsRunLevel', '0')} (3=desktop)")
+    if i.get('VMState') == 'running':
+        print(f"logged_in={guestprop('/VirtualBox/GuestInfo/OS/LoggedInUsersList')}")
+        try:
+            m = verify_share(); print(f"share=ok {UNC} -> {m['path']}")
+        except Win7Error as e:
+            print(f"share=NOT OK ({e})")
+        st, detail = agent_state()
+        print(f"agent={st} {detail}".rstrip())
+
+
+def cmd_start(a):
+    if vminfo().get('VMState') != 'running':
+        typ = 'headless' if a.headless else C['start_type']
+        vbm('startvm', VM, '--type', typ, timeout=120)
+        print(f"started ({typ})")
+    deadline = time.time() + a.timeout
+    while time.time() < deadline:
+        if vminfo().get('GuestAdditionsRunLevel') == '3' and guestprop('/VirtualBox/GuestInfo/OS/LoggedInUsersList'):
+            ensure_share()
+            print("ready: desktop up, user logged in")
+            return
+        time.sleep(3)
+    raise Win7Error(f"VM not ready after {a.timeout}s (Windows logon needs a human: no autologon)")
+
+
+# ---------------------------------------------------------------- screen / HID
+def cmd_screenshot(a):
+    require_running()
+    out = Path(a.file or f"/tmp/win7ctl-{os.getuid()}/shot-{time.strftime('%H%M%S')}.png")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    vbm('controlvm', VM, 'screenshotpng', str(out.resolve()))
+    if a.crop or a.scale:
+        from PIL import Image
+        im = Image.open(out)
+        if a.crop:
+            x, y, w, h = map(int, a.crop.split(','))
+            im = im.crop((x, y, x + w, y + h))
+        if a.scale:
+            im = im.resize((int(im.width * a.scale), int(im.height * a.scale)))
+        im.save(out)
+    print(out)
+
+
+def hid(*args, timeout=20):
+    require_running()
+    jar, classes = os.path.expanduser(C['jxpcom_jar']), os.path.expanduser(C['hid_classes'])
+    if not Path(classes, 'VBoxHid.class').exists():
+        raise Win7Error(f"VBoxHid.class missing in {classes}: run `make -C {HERE}`")
+    p = run([C['java'], f"-Dvbox.home={C['vbox_home']}", '-cp', f"{jar}:{classes}", 'VBoxHid', VM, *map(str, args)],
+            timeout=timeout, check=False)
+    if p.returncode != 0:
+        raise Win7Error(p.stderr.decode(errors='replace').strip() or f"VBoxHid rc={p.returncode}")
+    return p.stdout.decode().strip()
+
+
+def expect_foreground(title, keyboard=False):
+    """Refuse unless the foreground window title contains TITLE; with keyboard=True also refuse
+    unless that window's input language is the configured layout (keys would type other characters)."""
+    if not title:
+        return
+    r = do_exec(WIN32_PS + r"""
+$h = [W7.U]::GetForegroundWindow(); $fpid = 0; $tid = [W7.U]::GetWindowThreadProcessId($h, [ref]$fpid)
+$p = Get-Process -Id $fpid; $hkl = [W7.U]::GetKeyboardLayout($tid).ToInt64() -band 0xFFFFFFFF
+[Console]::Out.Write(('{0:x8}' -f $hkl) + "`n" + $p.MainWindowTitle)""", 'ps', 30)
+    hkl, _, fg = r['stdout'].partition('\n')
+    if title.lower() not in fg.lower():
+        raise Win7Error(f"foreground window is '{fg.strip()}', not '*{title}*': nothing sent")
+    if keyboard and int(hkl or '0', 16) != KBD.hkl:
+        names = {v[0]: k for k, v in kbd.LAYOUTS.items()}
+        raise Win7Error(f"input language of '{fg.strip()}' is {names.get(int(hkl or '0', 16), hkl)}, "
+                        f"win7ctl is configured for keyboard = {KBD.name}: nothing sent")
+
+
+def cmd_click(a):
+    expect_foreground(a.expect)
+    btn = 'right' if a.right else 'middle' if a.middle else 'left'
+    hid('click', a.x, a.y, btn, 2 if a.double else 1)
+
+
+def cmd_move(a):
+    hid('move', a.x, a.y)
+
+
+def cmd_drag(a):
+    expect_foreground(a.expect)
+    hid('drag', a.x1, a.y1, a.x2, a.y2)
+
+
+def cmd_wheel(a):
+    hid('wheel', a.x, a.y, a.dz)
+
+
+def cmd_leds(a):
+    print(hid('leds'))
+
+
+def send_codes(codes):
+    require_running()
+    for i in range(0, len(codes), 200):
+        vbm('controlvm', VM, 'keyboardputscancode', *[f"{c:02x}" for c in codes[i:i + 200]])
+
+
+def cmd_type(a):
+    text = sys.stdin.read() if a.stdin else a.text
+    if text is None:
+        raise Win7Error("give TEXT or --stdin")
+    text = text.replace('\r\n', '\n')
+    try:
+        codes = KBD.text_codes(text)
+    except ValueError as e:
+        raise Win7Error(str(e))
+    # window and layout first: nothing at all (not even NumLock) is sent to a wrong window or layout
+    expect_foreground(a.expect, keyboard=True)
+    leds = hid('leds')
+    if 'capslock=true' in leds:
+        raise Win7Error("CapsLock is ON in the guest: refusing to type")
+    if KBD.needs_numlock(text) and 'numlock=true' not in leds:
+        send_codes(KBD.chord_codes('numlock')); time.sleep(0.2)
+        if 'numlock=true' not in hid('leds'):
+            raise Win7Error("NumLock is off and could not be enabled (needed for Alt-codes)")
+    send_codes(codes)
+
+
+def cmd_key(a):
+    codes = []
+    for spec in a.keys:
+        try:
+            codes += KBD.chord_codes(spec)
+        except ValueError as e:
+            raise Win7Error(str(e))
+    expect_foreground(a.expect, keyboard=True)
+    send_codes(codes)
+
+
+# ---------------------------------------------------------------- agent
+def _parse_utc(s):
+    """.NET round-trip ('o') UTC timestamps carry 7 fractional digits: keep 6."""
+    s = re.sub(r'(\.\d{6})\d+', r'\1', s.strip()).replace('Z', '+00:00')
+    return datetime.fromisoformat(s)
+
+
+def heartbeat(retries=8):
+    """Read agent.alive. The guest replaces it by rename, which on vboxsf can leave it
+    briefly absent or partial: retry ~2 s before concluding that there is no agent."""
+    for i in range(retries):
+        try:
+            kv = dict(l.split('=', 1) for l in ALIVE.read_text('utf-8').splitlines() if '=' in l)
+            mtime = ALIVE.stat().st_mtime
+            if {'pid', 'ts', 'started'} <= kv.keys():
+                break
+        except (FileNotFoundError, ValueError, UnicodeDecodeError):
+            pass
+        time.sleep(0.25)
+    else:
+        return None
+    kv['age'] = time.time() - mtime
+    try:   # guest clock - host clock, measured on the heartbeat file
+        kv['skew'] = _parse_utc(kv['ts']).timestamp() - mtime
+    except (KeyError, ValueError):
+        kv['skew'] = 0.0
+    return kv
+
+
+def agent_state():
+    hb = heartbeat()
+    if hb is None:
+        return 'stopped', ''
+    d = f"pid={hb.get('pid')} session={hb.get('session')} v={hb.get('version')} state={hb.get('state')}"
+    if hb.get('child'):
+        d += f" child={hb['child']}"
+    if hb['age'] > HEARTBEAT_STALE_S:
+        return 'stale', f"{d} last heartbeat {int(hb['age'])}s ago"
+    return 'running', d
+
+
+def _bottom_left_changed(before, after):
+    from PIL import Image, ImageChops
+    box = (0, 300, 560, 660)
+    d = ImageChops.difference(Image.open(before).convert('L').crop(box), Image.open(after).convert('L').crop(box))
+    return sum(1 for px in d.getdata() if px > 40) > 20000
+
+
+def run_dialog(cmdline):
+    """Win+R, check by pixel diff that the Run dialog appeared, then type + Enter."""
+    if not all(ch in KBD.DIRECT for ch in cmdline):
+        raise Win7Error("Run-dialog command must use directly typeable characters only")
+    tmp = Path(f"/tmp/win7ctl-{os.getuid()}"); tmp.mkdir(exist_ok=True)
+    b, af = tmp / 'rd_before.png', tmp / 'rd_after.png'
+    vbm('controlvm', VM, 'screenshotpng', str(b))
+    send_codes(KBD.chord_codes('win+r'))
+    for _ in range(10):
+        time.sleep(0.5)
+        vbm('controlvm', VM, 'screenshotpng', str(af))
+        if _bottom_left_changed(b, af):
+            break
+    else:
+        raise Win7Error(f"Run dialog not detected (screen unchanged); nothing typed. Inspect {af}")
+    send_codes(KBD.chord_codes('ctrl+a') + KBD.text_codes(cmdline) + KBD.chord_codes('enter'))
+
+
+def cmd_agent(a):
+    require_running()
+    st, detail = agent_state()
+    if a.action == 'status':
+        print(f"{st} {detail}".rstrip()); return
+    if a.action == 'stop':
+        if st != 'running':
+            raise Win7Error(f"agent is {st} {detail}".rstrip())
+        r = agent_job('stop', '', timeout=15, extra=['PURGE=1'] if a.purge else [])
+        for _ in range(25):
+            if heartbeat(retries=1) is None:
+                break
+            time.sleep(0.2)
+        print(r['stdout'] or 'stopped'); return
+    # start
+    if st == 'running':
+        print(f"already running {detail}"); return
+    if st == 'stale' and not a.force:
+        raise Win7Error(f"heartbeat is stale ({detail}). An agent may still be alive (hung or share lost). "
+                        "Take a screenshot / check `processes powershell.exe` after a restart, then "
+                        "`agent start --force` (the guest mutex still forbids a second instance).")
+    ensure_share()
+    t0 = time.time()
+    run_dialog(f"powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File {UNC}\\agent\\w7agent.ps1 -Root {UNC}\\agent")
+    for _ in range(40):
+        time.sleep(0.5)
+        if REFUSED.exists() and REFUSED.stat().st_mtime >= t0 - 1:
+            raise Win7Error("new instance refused: another w7agent holds the guest mutex; refused instance "
+                            f"{REFUSED.read_text('utf-8').split()[0]}; no second agent was started")
+        hb = heartbeat()
+        if hb and hb['age'] < HEARTBEAT_STALE_S and _parse_utc(hb['started']).timestamp() - hb['skew'] >= t0 - 2:
+            print(f"running {agent_state()[1]}")
+            try:
+                rec = RECOVERY.read_text('utf-8').splitlines()
+                if rec and rec[0] == f"started={hb['started']}":
+                    for l in rec[1:]:
+                        print(f"recovery: {l}")
+            except FileNotFoundError:
+                pass
+            return
+    err = AGENT_DIR / 'agent.error'
+    if err.exists() and err.stat().st_mtime >= t0 - 1:
+        raise Win7Error(f"agent exited on error: {err.read_text('utf-8').strip()}")
+    raise Win7Error("agent did not report a heartbeat within 20s (take a screenshot)")
+
+
+def _purge_old(age_s=3600):
+    now = time.time()
+    for d, pat in ((OUTQ, '*'), (XFER, '*'), (INQ, '*.cancelled')):
+        for f in d.glob(pat):
+            try:
+                if now - f.stat().st_mtime > age_s:
+                    f.unlink()
+            except FileNotFoundError:
+                pass
+
+
+def agent_job(typ, body, shell='cmd', timeout=60, cwd=None, enc='oem', queue_wait=30, extra=(), detach=False):
+    verify_share()
+    st, detail = agent_state()
+    if st != 'running':
+        raise Win7Error(f"agent {st} {detail}: `win7ctl agent start`".replace('  ', ' '))
+    _purge_old()
+    skew = (heartbeat() or {}).get('skew', 0.0)
+    jid = time.strftime('%Y%m%d%H%M%S') + '-' + uuid.uuid4().hex[:8]
+    deadline = datetime.now(timezone.utc) + timedelta(seconds=queue_wait + skew)
+    hdr = [f"TYPE={typ}", f"SHELL={shell}", f"TIMEOUT={timeout}", f"ENC={enc}",
+           f"DEADLINE={deadline.strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3]}Z"]
+    if cwd:
+        hdr.append(f"CWD={cwd}")
+    hdr += list(extra)
+    data = '\r\n'.join(hdr) + '\r\n---\r\n' + body.replace('\r\n', '\n').replace('\n', '\r\n')
+    job = INQ / f"{jid}.job"
+    tmp = INQ / f"{jid}.tmp"
+    tmp.write_text(data, 'utf-8')
+    tmp.rename(job)
+    if detach:          # the agent itself refuses to start it after DEADLINE (rc=125)
+        return {'id': jid}
+    # 1) wait until the agent claims the job, else cancel it atomically
+    t_end = time.time() + queue_wait
+    while job.exists() and time.time() < t_end:
+        time.sleep(0.2)
+    if job.exists():
+        try:
+            job.rename(INQ / f"{jid}.cancelled")
+            (INQ / f"{jid}.cancelled").unlink()
+            raise Win7Error(f"job not started within {queue_wait}s (agent busy: {agent_state()[1]}); "
+                            "cancelled, it will never run")
+        except FileNotFoundError:
+            pass                                   # claimed at the last moment: wait for it
+    # 2) wait for the result
+    return fetch_result(jid, timeout + 15)
+
+
+def fetch_result(jid, wait):
+    """Wait for out/<jid>.rc and consume the result. If the agent dies meanwhile, say so:
+    the job is NOT re-run; after `agent start --force` its recovered result is `win7ctl result <jid>`."""
+    rcf = OUTQ / f"{jid}.rc"
+    t_end = time.time() + wait
+    while True:
+        if rcf.exists():
+            res = {}
+            for l in rcf.read_text('utf-8').splitlines():
+                if '=' in l:
+                    k, v = l.split('=', 1); res[k] = v
+            res['rc'] = int(res['rc'])
+            for s in ('stdout', 'stderr'):
+                f = OUTQ / f"{jid}.{s}"
+                res[s] = f.read_text('utf-8') if f.exists() else ''
+                f.unlink(missing_ok=True)
+            rcf.unlink()
+            return res
+        if time.time() >= t_end:
+            raise Win7Error(f"no result for job {jid} after {wait}s (agent: {' '.join(agent_state())}); "
+                            f"later: `win7ctl result {jid}`")
+        st, detail = agent_state()
+        if st != 'running' and not rcf.exists():
+            raise Win7Error(f"agent {st} while job {jid} was pending ({detail}). The job will NOT be re-run; "
+                            f"its child may still be running. Restart with `win7ctl agent start --force`, "
+                            f"then `win7ctl result {jid}` (rc=126 = interrupted)", rc=RC_INTERRUPTED)
+        time.sleep(0.2)
+
+
+def cmd_result(a):
+    if not JOBID_RE.match(a.id):
+        raise Win7Error(f"not a job id: {a.id!r}")
+    if not any((d / f"{a.id}{ext}").exists() for d, ext in ((OUTQ, '.rc'), (INQ, '.job'), (INQ, '.taken'), (INQ, '.publishing'))):
+        raise Win7Error(f"no pending job or result {a.id} (already consumed, purged after 1 h, or never submitted)")
+    return emit(fetch_result(a.id, a.wait))
+
+
+# ---------------------------------------------------------------- exec family
+def do_exec(script, shell='cmd', timeout=60, cwd=None, strict=False, queue_wait=30, detach=False):
+    require_running()
+    if shell == 'ps':
+        pre = "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)\n"
+        # PS 2.0 -File returns 0 on an unhandled terminating error: trap it -> rc=1
+        pre += "trap { [Console]::Error.WriteLine('ERROR: ' + $_.Exception.Message); exit 1 }\n"
+        if strict:
+            pre += "$ErrorActionPreference = 'Stop'\n"
+        return agent_job('run', pre + script, 'ps', timeout, cwd, 'utf8', queue_wait, detach=detach)
+    try:
+        script.encode('cp720')
+    except UnicodeEncodeError:
+        raise Win7Error("cmd script contains characters outside the guest OEM code page (cp720): use --ps")
+    return agent_job('run', '@echo off\r\n' + script, 'cmd', timeout, cwd, 'oem', queue_wait, detach=detach)
+
+
+def emit(res):
+    sys.stdout.write(res['stdout'])
+    sys.stderr.write(res['stderr'])
+    if res.get('timeout'):
+        print(f"win7ctl: timeout after {res['timeout']}s, process tree killed", file=sys.stderr)
+    return res['rc']
+
+
+def cmd_exec(a):
+    if a.file:
+        script = Path(a.file).read_text('utf-8')
+    elif a.command:
+        script = ' '.join(a.command)
+    else:
+        script = sys.stdin.read()
+    r = do_exec(script, 'ps' if a.ps else 'cmd', a.timeout, a.cwd, queue_wait=a.queue_wait, detach=a.detach)
+    if a.detach:
+        print(r['id']); return 0
+    return emit(r)
+
+
+def cmd_launch(a):
+    require_running()
+    if not a.command:
+        raise Win7Error("nothing to launch")
+    # one host argv element = one Windows argument (CommandLineToArgvW quoting)
+    args = [x[1:-1] if len(x) > 1 and x[0] == x[-1] == '"' else x for x in a.command]
+    r = agent_job('launch', subprocess.list2cmdline(args), timeout=30, cwd=a.cwd, queue_wait=a.queue_wait)
+    if r['rc'] == 0:
+        print(r['stdout'].strip() or 'launched'); return 0
+    return emit(r)
+
+
+def cmd_mkdir(a):
+    return emit(do_exec(f"New-Item -ItemType Directory -Force -Path {psq(a.path)} | Out-Null; 'ok'", 'ps', 30, strict=True))
+
+
+def cmd_upload(a):
+    src = Path(a.src)
+    if not src.is_file():
+        raise Win7Error(f"no such file: {src}")
+    staged = XFER / f"{uuid.uuid4().hex[:8]}-{src.name}"
+    verify_share()
+    shutil.copyfile(src, staged)
+    try:
+        res = do_exec(f"$d = {psq(a.dest)}; if (Test-Path -LiteralPath $d -PathType Container) {{ $d = Join-Path $d {psq(src.name)} }}\n"
+                      f"Copy-Item -Force -LiteralPath {psq(UNC + chr(92) + 'xfer' + chr(92) + staged.name)} -Destination $d\n"
+                      f"(Get-Item -LiteralPath $d).Length", 'ps', 300, strict=True)
+    finally:
+        staged.unlink(missing_ok=True)
+    if res['rc'] == 0 and res['stdout'].strip() != str(src.stat().st_size):
+        raise Win7Error(f"size mismatch after upload: guest={res['stdout'].strip()} host={src.stat().st_size}")
+    return emit(res)
+
+
+def cmd_download(a):
+    dest = Path(a.dest)
+    name = a.src.replace('/', '\\').rsplit('\\', 1)[-1]
+    staged = XFER / f"{uuid.uuid4().hex[:8]}-{name}"
+    res = do_exec(f"Copy-Item -Force -LiteralPath {psq(a.src)} -Destination {psq(UNC + chr(92) + 'xfer' + chr(92) + staged.name)}",
+                  'ps', 300, strict=True)
+    if res['rc'] != 0:
+        return emit(res)
+    if not staged.exists():
+        raise Win7Error(f"guest copy reported success but {staged.name} is missing in the share")
+    if dest.is_dir():
+        dest = dest / name
+    shutil.move(str(staged), dest)
+    print(dest)
+    return 0
+
+
+IMAGE_RE = re.compile(r'^[A-Za-z0-9_.\-+ ]+$')
+
+
+def cmd_processes(a):
+    if a.filter and not IMAGE_RE.match(a.filter):
+        raise Win7Error("filter must be an image name such as notepad.exe")
+    flt = f' /fi "IMAGENAME eq {a.filter}"' if a.filter else ''
+    return emit(do_exec(f'tasklist /v /fo csv{flt}', 'cmd', 30))
+
+
+def cmd_kill(a):
+    if not re.fullmatch(r'[0-9]+', a.pid):
+        raise Win7Error(f"kill takes a numeric PID only (got {a.pid!r}); find it with `win7ctl windows` or `processes`")
+    pid = int(a.pid)
+    hb = heartbeat() or {}
+    if pid in (0, 4) or str(pid) == hb.get('pid'):
+        raise Win7Error(f"refusing to kill PID {pid} (system or the agent itself: use `agent stop`)")
+    return emit(do_exec(f"taskkill {'/T ' if a.tree else ''}{'/F ' if a.force else ''}/PID {pid}", 'cmd', 30))
+
+
+WIN32_PS = r"""
+if (-not ('W7.U' -as [type])) { Add-Type -Namespace W7 -Name U -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+[DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+[DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint tid);
+[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte sc, uint fl, UIntPtr ex);
+public struct RECT { public int L; public int T; public int R; public int B; }
+'@ }
+"""
+
+
+def cmd_windows(a):
+    """Visible top-level windows: [*=foreground]pid, process, x,y,w,h, title."""
+    ps = WIN32_PS + r"""
+$fg = [W7.U]::GetForegroundWindow()
+Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | Sort-Object Id | ForEach-Object {
+  $r = New-Object W7.U+RECT; [void][W7.U]::GetWindowRect($_.MainWindowHandle, [ref]$r)
+  $m = ' '; if ($_.MainWindowHandle -eq $fg) { $m = '*' }
+  $st = ''; if ([W7.U]::IsIconic($_.MainWindowHandle)) { $st = ' (minimized)' }
+  [Console]::Out.WriteLine(("{0}{1}`t{2}`t{3},{4},{5},{6}`t{7}{8}" -f $m, $_.Id, $_.ProcessName, $r.L, $r.T, ($r.R-$r.L), ($r.B-$r.T), $_.MainWindowTitle, $st))
+}
+"""
+    return emit(do_exec(ps, 'ps', 60))
+
+
+def cmd_activate(a):
+    sel = (f"$p = Get-Process -Id {int(a.target)}" if a.target.isdigit() else
+           "$p = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like " +
+           psq('*' + a.target.replace('[', '`[').replace(']', '`]') + '*') + " } | Select-Object -First 1")
+    ps = WIN32_PS + sel + r"""
+if (-not $p -or $p.MainWindowHandle -eq 0) { [Console]::Error.WriteLine('no such window'); exit 3 }
+$h = $p.MainWindowHandle
+if ([W7.U]::IsIconic($h)) { [void][W7.U]::ShowWindow($h, 9) }
+# foreground-lock workaround: a synthetic Alt tap lets this process set the foreground
+for ($i = 0; $i -lt 3; $i++) {
+  [W7.U]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [W7.U]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+  [void][W7.U]::SetForegroundWindow($h); [void][W7.U]::BringWindowToTop($h)
+  Start-Sleep -Milliseconds 250
+  $fpid = 0; [void][W7.U]::GetWindowThreadProcessId([W7.U]::GetForegroundWindow(), [ref]$fpid)
+  if ($fpid -eq $p.Id) { break }
+}
+if ($fpid -ne $p.Id) { [Console]::Error.WriteLine("foreground is pid $fpid, not $($p.Id)"); exit 4 }
+[Console]::Out.WriteLine("foreground: $($p.Id) $($p.MainWindowTitle)")
+"""
+    return emit(do_exec(ps, 'ps', 30))
+
+
+# ---------------------------------------------------------------- CLI
+def main():
+    ap = argparse.ArgumentParser(prog='win7ctl', description='Drive a Windows 7 VirtualBox VM from a Linux host '
+                                 f'(config: {CFG_PATH})')
+    sp = ap.add_subparsers(dest='cmd', required=True)
+    sp.add_parser('status').set_defaults(f=cmd_status)
+    p = sp.add_parser('config', help='print the effective configuration (KEY to print one value)'); p.add_argument('key', nargs='?'); p.set_defaults(f=cmd_config)
+    p = sp.add_parser('start'); p.add_argument('--headless', action='store_true'); p.add_argument('--timeout', type=int, default=240); p.set_defaults(f=cmd_start)
+    p = sp.add_parser('share'); p.add_argument('--remove', action='store_true'); p.set_defaults(f=cmd_share)
+    p = sp.add_parser('screenshot'); p.add_argument('file', nargs='?'); p.add_argument('--crop', help='x,y,w,h'); p.add_argument('--scale', type=float); p.set_defaults(f=cmd_screenshot)
+    exp = dict(help='abort unless the foreground window title contains this text (needs the agent)')
+    p = sp.add_parser('click'); p.add_argument('x', type=int); p.add_argument('y', type=int); p.add_argument('--expect', **exp)
+    p.add_argument('--right', action='store_true'); p.add_argument('--middle', action='store_true'); p.add_argument('--double', action='store_true'); p.set_defaults(f=cmd_click)
+    p = sp.add_parser('move'); p.add_argument('x', type=int); p.add_argument('y', type=int); p.set_defaults(f=cmd_move)
+    p = sp.add_parser('drag'); [p.add_argument(n, type=int) for n in ('x1', 'y1', 'x2', 'y2')]; p.add_argument('--expect', **exp); p.set_defaults(f=cmd_drag)
+    p = sp.add_parser('wheel'); p.add_argument('x', type=int); p.add_argument('y', type=int); p.add_argument('dz', type=int, help='notches: >0 scrolls down, <0 scrolls up (measured on Win7 + usbtablet)'); p.set_defaults(f=cmd_wheel)
+    p = sp.add_parser('type'); p.add_argument('text', nargs='?'); p.add_argument('--stdin', action='store_true'); p.add_argument('--expect', **exp); p.set_defaults(f=cmd_type)
+    p = sp.add_parser('key'); p.add_argument('keys', nargs='+', help='e.g. ctrl+s alt+f4 enter win+r'); p.add_argument('--expect', **exp); p.set_defaults(f=cmd_key)
+    sp.add_parser('leds').set_defaults(f=cmd_leds)
+    p = sp.add_parser('agent'); p.add_argument('action', choices=['start', 'stop', 'status']); p.add_argument('--force', action='store_true', help='start despite a stale heartbeat')
+    p.add_argument('--purge', action='store_true', help='stop: the agent also deletes %%TEMP%%\\w7agent'); p.set_defaults(f=cmd_agent)
+
+    def qw(p):
+        p.add_argument('--queue-wait', type=int, default=30, help='max seconds before the job must start, else cancelled (rc=125)')
+    p = sp.add_parser('exec'); p.add_argument('--timeout', type=int, default=60); qw(p); p.add_argument('--ps', action='store_true', help='PowerShell 2.0 instead of cmd')
+    p.add_argument('--detach', action='store_true', help='submit and print the job id; fetch with `win7ctl result ID`')
+    p.add_argument('--file'); p.add_argument('--cwd'); p.add_argument('command', nargs=argparse.REMAINDER); p.set_defaults(f=cmd_exec)
+    p = sp.add_parser('result'); p.add_argument('id'); p.add_argument('--wait', type=int, default=60); p.set_defaults(f=cmd_result)
+    p = sp.add_parser('launch'); qw(p); p.add_argument('--cwd'); p.add_argument('command', nargs=argparse.REMAINDER); p.set_defaults(f=cmd_launch)
+    p = sp.add_parser('mkdir'); p.add_argument('path'); p.set_defaults(f=cmd_mkdir)
+    p = sp.add_parser('upload'); p.add_argument('src'); p.add_argument('dest'); p.set_defaults(f=cmd_upload)
+    p = sp.add_parser('download'); p.add_argument('src'); p.add_argument('dest'); p.set_defaults(f=cmd_download)
+    p = sp.add_parser('processes'); p.add_argument('filter', nargs='?'); p.set_defaults(f=cmd_processes)
+    p = sp.add_parser('kill'); p.add_argument('pid', help='numeric PID only'); p.add_argument('--force', action='store_true'); p.add_argument('--tree', action='store_true'); p.set_defaults(f=cmd_kill)
+    sp.add_parser('windows').set_defaults(f=cmd_windows)
+    p = sp.add_parser('activate'); p.add_argument('target', help='PID or title substring'); p.set_defaults(f=cmd_activate)
+    a = ap.parse_args()
+    if getattr(a, 'command', None) and a.command[:1] == ['--']:
+        a.command = a.command[1:]
+    try:
+        rc = a.f(a)
+    except Win7Error as e:
+        print(f"win7ctl: error: {e}", file=sys.stderr)
+        rc = e.rc or (RC_EXPIRED if 'it will never run' in str(e) else RC_ERROR)
+    except KeyboardInterrupt:
+        rc = 130
+    sys.exit(rc or 0)
+
+
+if __name__ == '__main__':
+    main()

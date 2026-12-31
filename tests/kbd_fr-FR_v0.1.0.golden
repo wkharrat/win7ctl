@@ -1,0 +1,334 @@
+char U+0000 38 52 d2 52 d2 52 d2 52 d2 b8
+char U+0001 38 52 d2 52 d2 52 d2 4f cf b8
+char U+0002 38 52 d2 52 d2 52 d2 50 d0 b8
+char U+0003 38 52 d2 52 d2 52 d2 51 d1 b8
+char U+0004 38 52 d2 52 d2 52 d2 4b cb b8
+char U+0005 38 52 d2 52 d2 52 d2 4c cc b8
+char U+0006 38 52 d2 52 d2 52 d2 4d cd b8
+char U+0007 38 52 d2 52 d2 52 d2 47 c7 b8
+char U+0008 38 52 d2 52 d2 52 d2 48 c8 b8
+char U+0009 0f 8f
+char U+000A 1c 9c
+char U+000B 38 52 d2 52 d2 4f cf 4f cf b8
+char U+000C 38 52 d2 52 d2 4f cf 50 d0 b8
+char U+000D 
+char U+000E 38 52 d2 52 d2 4f cf 4b cb b8
+char U+000F 38 52 d2 52 d2 4f cf 4c cc b8
+char U+0010 38 52 d2 52 d2 4f cf 4d cd b8
+char U+0011 38 52 d2 52 d2 4f cf 47 c7 b8
+char U+0012 38 52 d2 52 d2 4f cf 48 c8 b8
+char U+0013 38 52 d2 52 d2 4f cf 49 c9 b8
+char U+0014 38 52 d2 52 d2 50 d0 52 d2 b8
+char U+0015 38 52 d2 52 d2 50 d0 4f cf b8
+char U+0016 38 52 d2 52 d2 50 d0 50 d0 b8
+char U+0017 38 52 d2 52 d2 50 d0 51 d1 b8
+char U+0018 38 52 d2 52 d2 50 d0 4b cb b8
+char U+0019 38 52 d2 52 d2 50 d0 4c cc b8
+char U+001A 38 52 d2 52 d2 50 d0 4d cd b8
+char U+001B 38 52 d2 52 d2 50 d0 47 c7 b8
+char U+001C 38 52 d2 52 d2 50 d0 48 c8 b8
+char U+001D 38 52 d2 52 d2 50 d0 49 c9 b8
+char U+001E 38 52 d2 52 d2 51 d1 52 d2 b8
+char U+001F 38 52 d2 52 d2 51 d1 4f cf b8
+char U+0020 39 b9
+char U+0021 35 b5
+char U+0022 04 84
+char U+0023 e0 38 04 84 e0 b8
+char U+0024 1b 9b
+char U+0025 2a 28 a8 aa
+char U+0026 02 82
+char U+0027 05 85
+char U+0028 06 86
+char U+0029 0c 8c
+char U+002A 2b ab
+char U+002B 2a 0d 8d aa
+char U+002C 32 b2
+char U+002D 07 87
+char U+002E 2a 33 b3 aa
+char U+002F 2a 34 b4 aa
+char U+0030 2a 0b 8b aa
+char U+0031 2a 02 82 aa
+char U+0032 2a 03 83 aa
+char U+0033 2a 04 84 aa
+char U+0034 2a 05 85 aa
+char U+0035 2a 06 86 aa
+char U+0036 2a 07 87 aa
+char U+0037 2a 08 88 aa
+char U+0038 2a 09 89 aa
+char U+0039 2a 0a 8a aa
+char U+003A 34 b4
+char U+003B 33 b3
+char U+003C 56 d6
+char U+003D 0d 8d
+char U+003E 2a 56 d6 aa
+char U+003F 2a 32 b2 aa
+char U+0040 e0 38 0b 8b e0 b8
+char U+0041 2a 10 90 aa
+char U+0042 2a 30 b0 aa
+char U+0043 2a 2e ae aa
+char U+0044 2a 20 a0 aa
+char U+0045 2a 12 92 aa
+char U+0046 2a 21 a1 aa
+char U+0047 2a 22 a2 aa
+char U+0048 2a 23 a3 aa
+char U+0049 2a 17 97 aa
+char U+004A 2a 24 a4 aa
+char U+004B 2a 25 a5 aa
+char U+004C 2a 26 a6 aa
+char U+004D 2a 27 a7 aa
+char U+004E 2a 31 b1 aa
+char U+004F 2a 18 98 aa
+char U+0050 2a 19 99 aa
+char U+0051 2a 1e 9e aa
+char U+0052 2a 13 93 aa
+char U+0053 2a 1f 9f aa
+char U+0054 2a 14 94 aa
+char U+0055 2a 16 96 aa
+char U+0056 2a 2f af aa
+char U+0057 2a 2c ac aa
+char U+0058 2a 2d ad aa
+char U+0059 2a 15 95 aa
+char U+005A 2a 11 91 aa
+char U+005B e0 38 06 86 e0 b8
+char U+005C e0 38 09 89 e0 b8
+char U+005D e0 38 0c 8c e0 b8
+char U+005E 38 52 d2 52 d2 49 c9 4b cb b8
+char U+005F 09 89
+char U+0060 38 52 d2 52 d2 49 c9 4d cd b8
+char U+0061 10 90
+char U+0062 30 b0
+char U+0063 2e ae
+char U+0064 20 a0
+char U+0065 12 92
+char U+0066 21 a1
+char U+0067 22 a2
+char U+0068 23 a3
+char U+0069 17 97
+char U+006A 24 a4
+char U+006B 25 a5
+char U+006C 26 a6
+char U+006D 27 a7
+char U+006E 31 b1
+char U+006F 18 98
+char U+0070 19 99
+char U+0071 1e 9e
+char U+0072 13 93
+char U+0073 1f 9f
+char U+0074 14 94
+char U+0075 16 96
+char U+0076 2f af
+char U+0077 2c ac
+char U+0078 2d ad
+char U+0079 15 95
+char U+007A 11 91
+char U+007B e0 38 05 85 e0 b8
+char U+007C e0 38 07 87 e0 b8
+char U+007D e0 38 0d 8d e0 b8
+char U+007E 38 52 d2 4f cf 50 d0 4d cd b8
+char U+007F 38 52 d2 4f cf 50 d0 47 c7 b8
+char U+20AC 38 52 d2 4f cf 50 d0 48 c8 b8
+char U+201A 38 52 d2 4f cf 51 d1 52 d2 b8
+char U+0192 38 52 d2 4f cf 51 d1 4f cf b8
+char U+201E 38 52 d2 4f cf 51 d1 50 d0 b8
+char U+2026 38 52 d2 4f cf 51 d1 51 d1 b8
+char U+2020 38 52 d2 4f cf 51 d1 4b cb b8
+char U+2021 38 52 d2 4f cf 51 d1 4c cc b8
+char U+02C6 38 52 d2 4f cf 51 d1 4d cd b8
+char U+2030 38 52 d2 4f cf 51 d1 47 c7 b8
+char U+0160 38 52 d2 4f cf 51 d1 48 c8 b8
+char U+2039 38 52 d2 4f cf 51 d1 49 c9 b8
+char U+0152 38 52 d2 4f cf 4b cb 52 d2 b8
+char U+017D 38 52 d2 4f cf 4b cb 50 d0 b8
+char U+2018 38 52 d2 4f cf 4b cb 4c cc b8
+char U+2019 38 52 d2 4f cf 4b cb 4d cd b8
+char U+201C 38 52 d2 4f cf 4b cb 47 c7 b8
+char U+201D 38 52 d2 4f cf 4b cb 48 c8 b8
+char U+2022 38 52 d2 4f cf 4b cb 49 c9 b8
+char U+2013 38 52 d2 4f cf 4c cc 52 d2 b8
+char U+2014 38 52 d2 4f cf 4c cc 4f cf b8
+char U+02DC 38 52 d2 4f cf 4c cc 50 d0 b8
+char U+2122 38 52 d2 4f cf 4c cc 51 d1 b8
+char U+0161 38 52 d2 4f cf 4c cc 4b cb b8
+char U+203A 38 52 d2 4f cf 4c cc 4c cc b8
+char U+0153 38 52 d2 4f cf 4c cc 4d cd b8
+char U+017E 38 52 d2 4f cf 4c cc 48 c8 b8
+char U+0178 38 52 d2 4f cf 4c cc 49 c9 b8
+char U+00A0 38 52 d2 4f cf 4d cd 52 d2 b8
+char U+00A1 38 52 d2 4f cf 4d cd 4f cf b8
+char U+00A2 38 52 d2 4f cf 4d cd 50 d0 b8
+char U+00A3 2a 1b 9b aa
+char U+00A4 e0 38 1b 9b e0 b8
+char U+00A5 38 52 d2 4f cf 4d cd 4c cc b8
+char U+00A6 38 52 d2 4f cf 4d cd 4d cd b8
+char U+00A7 2a 35 b5 aa
+char U+00A8 38 52 d2 4f cf 4d cd 48 c8 b8
+char U+00A9 38 52 d2 4f cf 4d cd 49 c9 b8
+char U+00AA 38 52 d2 4f cf 47 c7 52 d2 b8
+char U+00AB 38 52 d2 4f cf 47 c7 4f cf b8
+char U+00AC 38 52 d2 4f cf 47 c7 50 d0 b8
+char U+00AD 38 52 d2 4f cf 47 c7 51 d1 b8
+char U+00AE 38 52 d2 4f cf 47 c7 4b cb b8
+char U+00AF 38 52 d2 4f cf 47 c7 4c cc b8
+char U+00B0 2a 0c 8c aa
+char U+00B1 38 52 d2 4f cf 47 c7 47 c7 b8
+char U+00B2 38 52 d2 4f cf 47 c7 48 c8 b8
+char U+00B3 38 52 d2 4f cf 47 c7 49 c9 b8
+char U+00B4 38 52 d2 4f cf 48 c8 52 d2 b8
+char U+00B5 2a 2b ab aa
+char U+00B6 38 52 d2 4f cf 48 c8 50 d0 b8
+char U+00B7 38 52 d2 4f cf 48 c8 51 d1 b8
+char U+00B8 38 52 d2 4f cf 48 c8 4b cb b8
+char U+00B9 38 52 d2 4f cf 48 c8 4c cc b8
+char U+00BA 38 52 d2 4f cf 48 c8 4d cd b8
+char U+00BB 38 52 d2 4f cf 48 c8 47 c7 b8
+char U+00BC 38 52 d2 4f cf 48 c8 48 c8 b8
+char U+00BD 38 52 d2 4f cf 48 c8 49 c9 b8
+char U+00BE 38 52 d2 4f cf 49 c9 52 d2 b8
+char U+00BF 38 52 d2 4f cf 49 c9 4f cf b8
+char U+00C0 38 52 d2 4f cf 49 c9 50 d0 b8
+char U+00C1 38 52 d2 4f cf 49 c9 51 d1 b8
+char U+00C2 38 52 d2 4f cf 49 c9 4b cb b8
+char U+00C3 38 52 d2 4f cf 49 c9 4c cc b8
+char U+00C4 38 52 d2 4f cf 49 c9 4d cd b8
+char U+00C5 38 52 d2 4f cf 49 c9 47 c7 b8
+char U+00C6 38 52 d2 4f cf 49 c9 48 c8 b8
+char U+00C7 38 52 d2 4f cf 49 c9 49 c9 b8
+char U+00C8 38 52 d2 50 d0 52 d2 52 d2 b8
+char U+00C9 38 52 d2 50 d0 52 d2 4f cf b8
+char U+00CA 38 52 d2 50 d0 52 d2 50 d0 b8
+char U+00CB 38 52 d2 50 d0 52 d2 51 d1 b8
+char U+00CC 38 52 d2 50 d0 52 d2 4b cb b8
+char U+00CD 38 52 d2 50 d0 52 d2 4c cc b8
+char U+00CE 38 52 d2 50 d0 52 d2 4d cd b8
+char U+00CF 38 52 d2 50 d0 52 d2 47 c7 b8
+char U+00D0 38 52 d2 50 d0 52 d2 48 c8 b8
+char U+00D1 38 52 d2 50 d0 52 d2 49 c9 b8
+char U+00D2 38 52 d2 50 d0 4f cf 52 d2 b8
+char U+00D3 38 52 d2 50 d0 4f cf 4f cf b8
+char U+00D4 38 52 d2 50 d0 4f cf 50 d0 b8
+char U+00D5 38 52 d2 50 d0 4f cf 51 d1 b8
+char U+00D6 38 52 d2 50 d0 4f cf 4b cb b8
+char U+00D7 38 52 d2 50 d0 4f cf 4c cc b8
+char U+00D8 38 52 d2 50 d0 4f cf 4d cd b8
+char U+00D9 38 52 d2 50 d0 4f cf 47 c7 b8
+char U+00DA 38 52 d2 50 d0 4f cf 48 c8 b8
+char U+00DB 38 52 d2 50 d0 4f cf 49 c9 b8
+char U+00DC 38 52 d2 50 d0 50 d0 52 d2 b8
+char U+00DD 38 52 d2 50 d0 50 d0 4f cf b8
+char U+00DE 38 52 d2 50 d0 50 d0 50 d0 b8
+char U+00DF 38 52 d2 50 d0 50 d0 51 d1 b8
+char U+00E0 0b 8b
+char U+00E1 38 52 d2 50 d0 50 d0 4c cc b8
+char U+00E2 38 52 d2 50 d0 50 d0 4d cd b8
+char U+00E3 38 52 d2 50 d0 50 d0 47 c7 b8
+char U+00E4 38 52 d2 50 d0 50 d0 48 c8 b8
+char U+00E5 38 52 d2 50 d0 50 d0 49 c9 b8
+char U+00E6 38 52 d2 50 d0 51 d1 52 d2 b8
+char U+00E7 0a 8a
+char U+00E8 08 88
+char U+00E9 03 83
+char U+00EA 38 52 d2 50 d0 51 d1 4b cb b8
+char U+00EB 38 52 d2 50 d0 51 d1 4c cc b8
+char U+00EC 38 52 d2 50 d0 51 d1 4d cd b8
+char U+00ED 38 52 d2 50 d0 51 d1 47 c7 b8
+char U+00EE 38 52 d2 50 d0 51 d1 48 c8 b8
+char U+00EF 38 52 d2 50 d0 51 d1 49 c9 b8
+char U+00F0 38 52 d2 50 d0 4b cb 52 d2 b8
+char U+00F1 38 52 d2 50 d0 4b cb 4f cf b8
+char U+00F2 38 52 d2 50 d0 4b cb 50 d0 b8
+char U+00F3 38 52 d2 50 d0 4b cb 51 d1 b8
+char U+00F4 38 52 d2 50 d0 4b cb 4b cb b8
+char U+00F5 38 52 d2 50 d0 4b cb 4c cc b8
+char U+00F6 38 52 d2 50 d0 4b cb 4d cd b8
+char U+00F7 38 52 d2 50 d0 4b cb 47 c7 b8
+char U+00F8 38 52 d2 50 d0 4b cb 48 c8 b8
+char U+00F9 28 a8
+char U+00FA 38 52 d2 50 d0 4c cc 52 d2 b8
+char U+00FB 38 52 d2 50 d0 4c cc 4f cf b8
+char U+00FC 38 52 d2 50 d0 4c cc 50 d0 b8
+char U+00FD 38 52 d2 50 d0 4c cc 51 d1 b8
+char U+00FE 38 52 d2 50 d0 4c cc 4b cb b8
+char U+00FF 38 52 d2 50 d0 4c cc 4c cc b8
+char U+000A 1c 9c
+char U+0009 0f 8f
+char U+000D 
+chord enter 1c 9c
+chord return 1c 9c
+chord esc 01 81
+chord escape 01 81
+chord tab 0f 8f
+chord space 39 b9
+chord backspace 0e 8e
+chord bksp 0e 8e
+chord delete e0 53 e0 d3
+chord del e0 53 e0 d3
+chord insert e0 52 e0 d2
+chord home e0 47 e0 c7
+chord end e0 4f e0 cf
+chord pgup e0 49 e0 c9
+chord pageup e0 49 e0 c9
+chord pgdn e0 51 e0 d1
+chord pagedown e0 51 e0 d1
+chord up e0 48 e0 c8
+chord down e0 50 e0 d0
+chord left e0 4b e0 cb
+chord right e0 4d e0 cd
+chord ctrl 1d 9d
+chord shift 2a aa
+chord alt 38 b8
+chord altgr e0 38 e0 b8
+chord win e0 5b e0 db
+chord menu e0 5d e0 dd
+chord numlock 45 c5
+chord capslock 3a ba
+chord f1 3b bb
+chord f2 3c bc
+chord f3 3d bd
+chord f4 3e be
+chord f5 3f bf
+chord f6 40 c0
+chord f7 41 c1
+chord f8 42 c2
+chord f9 43 c3
+chord f10 44 c4
+chord f11 57 d7
+chord f12 58 d8
+chord ctrl+a 1d 10 90 9d
+chord ctrl+b 1d 30 b0 9d
+chord ctrl+c 1d 2e ae 9d
+chord ctrl+d 1d 20 a0 9d
+chord ctrl+e 1d 12 92 9d
+chord ctrl+f 1d 21 a1 9d
+chord ctrl+g 1d 22 a2 9d
+chord ctrl+h 1d 23 a3 9d
+chord ctrl+i 1d 17 97 9d
+chord ctrl+j 1d 24 a4 9d
+chord ctrl+k 1d 25 a5 9d
+chord ctrl+l 1d 26 a6 9d
+chord ctrl+m 1d 27 a7 9d
+chord ctrl+n 1d 31 b1 9d
+chord ctrl+o 1d 18 98 9d
+chord ctrl+p 1d 19 99 9d
+chord ctrl+q 1d 1e 9e 9d
+chord ctrl+r 1d 13 93 9d
+chord ctrl+s 1d 1f 9f 9d
+chord ctrl+t 1d 14 94 9d
+chord ctrl+u 1d 16 96 9d
+chord ctrl+v 1d 2f af 9d
+chord ctrl+w 1d 2c ac 9d
+chord ctrl+x 1d 2d ad 9d
+chord ctrl+y 1d 15 95 9d
+chord ctrl+z 1d 11 91 9d
+chord ctrl+0 ERR
+chord ctrl+1 ERR
+chord ctrl+2 ERR
+chord ctrl+3 ERR
+chord ctrl+4 ERR
+chord ctrl+5 ERR
+chord ctrl+6 ERR
+chord ctrl+7 ERR
+chord ctrl+8 ERR
+chord ctrl+9 ERR
+chord alt+f4 38 3e be b8
+chord win+r e0 5b 13 93 e0 db
+chord ctrl+shift+end 1d 2a e0 4f e0 cf aa 9d

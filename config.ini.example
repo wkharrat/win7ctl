@@ -1,0 +1,18 @@
+# Copy to ~/.config/win7ctl/config.ini (or point $WIN7CTL_CONFIG to it).
+# No secret belongs here: win7ctl needs no Windows password.
+[win7ctl]
+# required: VirtualBox VM name (VBoxManage list vms)
+vm = my-win7-vm
+# transient shared folder name and its host directory (created with mode 0700)
+share_name = w7lab
+share_host = ~/.local/share/win7ctl/share
+# work directory in the guest, used by the scenarios
+guest_workdir = C:\w7lab
+# VBoxManage startvm --type
+start_type = gui
+# keyboard layout active in the guest windows you type into: fr-FR (AZERTY) or en-US (QWERTY)
+keyboard = en-US
+# only if VirtualBox / Java are not in the standard locations
+# vbox_home = /usr/lib/virtualbox
+# java = java
+# jxpcom_jar = /usr/lib/virtualbox/sdk/bindings/xpcom/java/vboxjxpcom.jar
